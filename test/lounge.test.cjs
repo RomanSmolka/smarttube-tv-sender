@@ -101,6 +101,24 @@ test('baştaki )]}\' koruması atlanır', () => {
   assert.strictEqual(events.length, 2);
 });
 
+test('parseLoungeChunks: a stream split at any byte yields every event', () => {
+  const bytes = Buffer.from(encodeChunk([[5, ['nowPlaying', { title: 'Çığ' }]]]) + '\n' + encodeChunk([[6, ['noop']]]));
+  for (let split = 0; split <= bytes.length; split++) {
+    const first = helper.parseLoungeChunks(bytes.subarray(0, split));
+    const second = helper.parseLoungeChunks(Buffer.concat([first.rest, bytes.subarray(split)]));
+    assert.deepStrictEqual(
+      first.events.concat(second.events),
+      [[5, ['nowPlaying', { title: 'Çığ' }]], [6, ['noop']]],
+      'split at ' + split
+    );
+    assert.strictEqual(second.rest.length, 0);
+  }
+});
+
+test('parseLoungeChunks: malformed data is not carried over', () => {
+  assert.strictEqual(helper.parseLoungeChunks('garbage').rest.length, 0);
+});
+
 test('oturum bilgileri çıkarılır', () => {
   const events = helper.parseLoungeResponse(encodeChunk(sampleSession));
   assert.deepStrictEqual(helper.extractSession(events), {

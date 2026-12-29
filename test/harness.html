@@ -107,6 +107,31 @@
   var HANDSHAKE = [[5, ['c', 'SID-test']], [6, ['S', 'GSESSION-test']]];
   var TV = { videoId: 'dQw4w9WgXcQ', currentTime: '42', duration: '212', state: '1' };
 
+  // The TV's state is delivered only here; command responses are bare acknowledgements
+  var streams = [];
+  function pushEvents(events) {
+    var bytes = new TextEncoder().encode(encodeChunk(events));
+    streams.forEach(function (stream) { stream.enqueue(bytes); });
+  }
+  function openStream(signal) {
+    var stream;
+    return new Response(new ReadableStream({
+      start: function (controller) {
+        stream = controller;
+        streams.push(stream);
+        signal.addEventListener('abort', function () {
+          if (streams.indexOf(stream) === -1) return;
+          streams.splice(streams.indexOf(stream), 1);
+          stream.error(new DOMException('aborted', 'AbortError'));
+        });
+      }
+    }));
+  }
+  window.__test.push = function (type, arg) { pushEvents([loungeEvent(type, arg)]); };
+  window.__test.closeStreams = function () {
+    streams.splice(0).forEach(function (stream) { stream.close(); });
+  };
+
   window.fetch = function (url, options) {
     var href = String(url);
     var body = String((options && options.body) || '');
@@ -133,6 +158,8 @@
     if (path === 'bc/bind') {
       if (window.__test.commandStatus !== 200) return send('{"error":"denied"}', window.__test.commandStatus);
 
+      if (options.method === 'GET') return Promise.resolve(openStream(options.signal));
+
       // Connection request
       if (body.indexOf('id=SCREEN-1') >= 0) return send(encodeChunk(HANDSHAKE));
 
@@ -147,13 +174,13 @@
         TV.videoId = params.get('req0_videoId') || TV.videoId;
         TV.currentTime = '0';
         TV.state = '1';
-        return send(encodeChunk([loungeEvent('nowPlaying', TV)]));
+        pushEvents([loungeEvent('nowPlaying', TV)]);
       }
-      if (sc === 'getNowPlaying') { TV.currentTime = '42'; return send(encodeChunk([loungeEvent('nowPlaying', TV)])); }
-      if (sc === 'pause') { TV.state = '2'; return send(encodeChunk([loungeEvent('onStateChange', '2')])); }
-      if (sc === 'play') { TV.state = '1'; return send(encodeChunk([loungeEvent('onStateChange', '1')])); }
-      if (sc === 'next') { return send(encodeChunk([loungeEvent('onStateChange', '1')])); }
-      return send(encodeChunk([]));
+      if (sc === 'pause' || sc === 'play') {
+        TV.state = sc === 'pause' ? '2' : '1';
+        pushEvents([loungeEvent('onStateChange', { state: TV.state, currentTime: TV.currentTime, duration: TV.duration })]);
+      }
+      return send('8\n[1,6,16]');
     }
     return send('{}', 404);
   };

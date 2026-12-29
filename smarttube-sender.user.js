@@ -55,8 +55,6 @@
     pauseLocalAfterSend: true,
     /** Show the "Playing on TV" bar at the bottom? */
     showCastBar: true,
-    /** How often to refresh the TV state, in ms (0 = off). */
-    castPollMs: 10000,
     /** Restore an ongoing cast when the page is reloaded/opened? */
     restoreCastOnLoad: true
   };
@@ -420,8 +418,9 @@
    * Lounge `bc/bind` response: consecutive length-prefixed JSON chunks.
    * The prefix counts BYTES, so parsing is done byte by byte.
    * Input: Uint8Array/ArrayBuffer or text.
+   * `rest` holds a trailing incomplete chunk, to be prepended to the next read.
    */
-  function parseLoungeResponse(input) {
+  function parseLoungeChunks(input) {
     var bytes = toBytes(input);
     var i = 0;
 
@@ -432,19 +431,24 @@
     }
 
     var events = [];
+    var rest = new Uint8Array(0);
     while (i < bytes.length) {
       while (i < bytes.length && (bytes[i] === 0x0a || bytes[i] === 0x0d || bytes[i] === 0x20 || bytes[i] === 0x09)) i++;
       if (i >= bytes.length) break;
 
       var start = i;
       while (i < bytes.length && bytes[i] >= 0x30 && bytes[i] <= 0x39) i++;
+      if (i > start && i >= bytes.length) rest = bytes.slice(start);
       if (i === start || i >= bytes.length || bytes[i] !== 0x0a) break;
 
       var length = Number(bytesToText(bytes.subarray(start, i)));
       if (!Number.isInteger(length) || length <= 0) break;
 
       i++; // \n
-      if (i + length > bytes.length) break;
+      if (i + length > bytes.length) {
+        rest = bytes.slice(start);
+        break;
+      }
 
       try {
         var parsed = JSON.parse(bytesToText(bytes.subarray(i, i + length)));
@@ -455,7 +459,11 @@
       }
       i += length;
     }
-    return events;
+    return { events: events, rest: rest };
+  }
+
+  function parseLoungeResponse(input) {
+    return parseLoungeChunks(input).events;
   }
 
   function extractSession(events) {
@@ -488,6 +496,7 @@
   if (typeof document === 'undefined' && typeof module === 'object' && module.exports) {
     module.exports = {
       videoIdFromUrl: videoIdFromUrl,
+      parseLoungeChunks: parseLoungeChunks,
       parseLoungeResponse: parseLoungeResponse,
       extractSession: extractSession,
       pickLocale: pickLocale
@@ -523,8 +532,8 @@
 
     /** Active cast session (null if none). */
     var cast = null;
-    /** Timer that refreshes the TV state. */
-    var castTimer = null;
+    /** Open event stream of the active cast (null if none). */
+    var castListener = null;
     /** DOM references of the cast bar. */
     var castBar = null;
     /** Restore running at startup (a Promise, if any). */
@@ -650,53 +659,74 @@
     }
 
     /** Applies incoming events to the session state. */
-    function applyEvents(bytes) {
-      var events = parseLoungeResponse(bytes);
-      if (!events.length || !cast) return events;
+    function applyEvents(events) {
+      var session = cast;
+      if (!session) return;
 
       for (var i = 0; i < events.length; i++) {
         var event = events[i];
         if (!Array.isArray(event) || !Array.isArray(event[1])) continue;
+        if (event[0] !== null && event[0] !== undefined) session.aid = event[0];
         var type = event[1][0];
         var arg = event[1][1];
 
-        if (type === 'c') cast.sid = arg;
-        else if (type === 'S') cast.gsessionid = arg;
+        if (type === 'c') session.sid = arg;
+        else if (type === 'S') session.gsessionid = arg;
         else if (type === 'nowPlaying') applyNowPlaying(arg);
-        else if (type === 'onStateChange') cast.state = String(arg);
-        else if (type === 'loungeScreenDisconnected') cast.lost = true;
-      }
+        else if (type === 'onStateChange') applyPlaybackState(arg);
+        else if (type === 'loungeScreenDisconnected') endCast(L.castLost);
 
-      var last = events[events.length - 1];
-      if (Array.isArray(last) && last[0] !== null && last[0] !== undefined) cast.aid = last[0];
-      return events;
+        if (cast !== session) return; // an event ended the cast
+      }
     }
 
-    function applyNowPlaying(data) {
+    function applyPlaybackState(data) {
       if (!data) return;
-      if (data.videoId) cast.videoId = data.videoId;
       if (data.currentTime !== undefined) cast.currentTime = Number(data.currentTime) || 0;
       if (data.duration !== undefined) cast.duration = Number(data.duration) || 0;
       if (data.state !== undefined) cast.state = String(data.state);
       saveCastRecord();
     }
 
-    /** Sends a lounge command to the TV (play, pause, next, setPlaylist, getNowPlaying...). */
+    function applyNowPlaying(data) {
+      var videoId = (data && data.videoId) || null;
+      var pending = cast.pending;
+
+      if (pending) {
+        // Until the TV loads the video we sent, it may still report what was there before
+        if (videoId !== pending.videoId && Date.now() < pending.until) return;
+        cast.pending = null;
+      }
+      if (!videoId) {
+        endCast(null); // the player is closed on the TV
+        return;
+      }
+      if (pending && videoId === pending.videoId) cast.title = pending.title;
+      else if (videoId !== cast.videoId) cast.title = '';
+      cast.videoId = videoId;
+      applyPlaybackState(data);
+    }
+
+    /**
+     * Sends a lounge command to the TV (play, pause, next, setPlaylist...).
+     * The response is only an acknowledgement; the TV's state arrives on the event stream.
+     *
+     * Never send getNowPlaying periodically: SmartTube brings itself to the
+     * foreground when it receives it.
+     */
     function castCommand(name, params) {
-      var offset = cast.offset;
-      cast.offset = offset + 1;
+      var session = cast;
+      var offset = session.offset;
+      session.offset = offset + 1;
 
       var body = { count: '1', ofs: String(offset), req0__sc: name };
       Object.keys(params || {}).forEach(function (key) {
         body['req0_' + key] = params[key];
       });
 
-      return apiRequest('bc/bind', body, castCommonParams(cast.offset)).then(function (bytes) {
-        applyEvents(bytes);
-        cast.failures = 0;
-        if (cast.lost) endCast(L.castLost);
-        else updateCastBar();
-        return bytes;
+      return apiRequest('bc/bind', body, castCommonParams(session.offset)).then(function () {
+        session.failures = 0;
+        if (cast === session) updateCastBar();
       });
     }
 
@@ -745,6 +775,27 @@
       }
     }
 
+    /**
+     * Adopts the state saved by another tab. All tabs share one remote identity and
+     * the TV's events reach only the tab that connected last; without this, an older
+     * tab would keep (and later save) a stale "playing" state.
+     */
+    function syncCastFromRecord() {
+      if (!cast) return;
+      var record = loadCastRecord();
+      if (!record) {
+        endCast(null);
+        return;
+      }
+      if (record.screenId !== cast.screenId) return;
+      cast.videoId = record.videoId;
+      cast.title = record.title;
+      cast.state = record.state;
+      cast.currentTime = record.currentTime;
+      cast.duration = record.duration;
+      updateCastBar();
+    }
+
     // --- Cast session -----------------------------------------------------
 
     /** Opens a new Lounge session via bc/bind (does not send a video). */
@@ -762,6 +813,7 @@
         currentTime: Number((draft && draft.currentTime) || 0) || 0,
         duration: Number((draft && draft.duration) || 0) || 0,
         failures: 0,
+        pending: null,
         lost: false,
         recordRaw: null
       };
@@ -780,7 +832,7 @@
         loungeIdToken: screen.token
       }, { RID: '1', VER: '8', CVER: '1', auth_failure_option: 'send_error' })
         .then(function (bindBytes) {
-          applyEvents(bindBytes);
+          applyEvents(parseLoungeResponse(bindBytes));
           if (cast && (!cast.sid || !cast.gsessionid || cast.aid === null || cast.aid === undefined)) {
             // Fallback: in case the events come in an unexpected format
             var session = extractSession(parseLoungeResponse(bindBytes));
@@ -800,16 +852,27 @@
 
     /** Plays the video in the open session (does not open a new one). */
     function sendPlaylist(videoId, title) {
+      var session = cast;
+      var pending = { videoId: videoId, title: title || '', until: Date.now() + 15000 };
+      session.pending = pending;
+
       return castCommand('setPlaylist', { videoId: videoId }).then(function () {
-        cast.videoId = videoId;
-        cast.title = title || '';
-        cast.state = '1';
-        cast.currentTime = 0;
-        cast.duration = 0;
+        if (cast !== session) throw new UserError('session', L.errSession);
+        // Unless the TV has already confirmed the video through the event stream
+        if (session.pending === pending) {
+          session.videoId = videoId;
+          session.title = pending.title;
+          session.state = '1';
+          session.currentTime = 0;
+          session.duration = 0;
+        }
         saveCastRecord();
         updateCastBar();
-        startCastPolling();
-        return cast;
+        startCastListener();
+        return session;
+      }, function (error) {
+        if (session.pending === pending) session.pending = null;
+        throw error;
       });
     }
 
@@ -847,7 +910,11 @@
 
     /**
      * After a page reload / browser restart, restores the cast still playing on
-     * the TV: opens a new session to the same screen and asks for the actual state.
+     * the TV: opens a new session to the same screen and listens for its state.
+     *
+     * Connecting makes YouTube ask the TV for its state, which brings SmartTube to
+     * the foreground. SmartTube reports a stopped video as paused, so a cast that
+     * was not playing is left alone.
      */
     function restoreCast() {
       if (!OPTIONS.restoreCastOnLoad || cast) return Promise.resolve(null);
@@ -859,6 +926,7 @@
         clearCastRecord();
         return Promise.resolve(null);
       }
+      if (record.state !== '1' && record.state !== '3') return Promise.resolve(null);
 
       restoring = apiJson('pairing/get_lounge_token_batch', { screen_ids: record.screenId })
         .then(function (data) {
@@ -868,14 +936,11 @@
           return openSession({ screenId: record.screenId, token: token }, record);
         })
         .then(function () {
-          return refreshCast(); // the TV's actual video/time/state
-        })
-        .then(function () {
           if (!cast) return null;
           cast.restored = true;
           saveCastRecord();
           updateCastBar();
-          startCastPolling();
+          startCastListener();
           return cast;
         })
         .catch(function () {
@@ -893,35 +958,107 @@
     }
 
     /**
-     * Requests the TV's actual state and refreshes the bar.
-     * Tolerates polling errors: a single failure does not end the cast
-     * (some TV clients may not support the getNowPlaying command).
+     * Reads the event stream of the session until the server closes it.
+     * This is passive: nothing is sent to the TV.
      */
-    function refreshCast() {
-      if (!cast || cast.lost) return Promise.resolve();
-      return castCommand('getNowPlaying').catch(function (error) {
-        if (!cast) return;
-        if (error && error.status === 401) {
-          endCast(L.castLost);
-          return;
+    function readCastStream(listener) {
+      var url = new URL(API_BASE + 'bc/bind');
+      var params = castCommonParams('rpc');
+      params.CI = '0';
+      params.TYPE = 'xmlhttp';
+      Object.keys(params).forEach(function (key) {
+        url.searchParams.set(key, String(params[key]));
+      });
+
+      var controller = new AbortController();
+      listener.controller = controller;
+
+      // The server sends a noop about every 25 s; a longer silence means a dead connection
+      var watchdog = null;
+      function feedWatchdog() {
+        clearTimeout(watchdog);
+        watchdog = setTimeout(function () {
+          controller.abort();
+        }, 90000);
+      }
+      feedWatchdog();
+
+      return fetch(url.href, {
+        method: 'GET',
+        credentials: 'omit',
+        cache: 'no-store',
+        signal: controller.signal
+      }).then(function (res) {
+        if (!res.ok) {
+          controller.abort();
+          var error = new Error('HTTP ' + res.status);
+          error.status = res.status;
+          throw error;
         }
-        cast.failures = (cast.failures || 0) + 1;
-        if (cast.failures >= 2) endCast(L.castLost);
+
+        var reader = res.body.getReader();
+        var rest = new Uint8Array(0);
+
+        function readNext() {
+          return reader.read().then(function (result) {
+            if (result.done || castListener !== listener) return;
+            feedWatchdog();
+            listener.failures = 0;
+
+            var bytes = new Uint8Array(rest.length + result.value.length);
+            bytes.set(rest);
+            bytes.set(result.value, rest.length);
+            var parsed = parseLoungeChunks(bytes);
+            rest = parsed.rest;
+
+            applyEvents(parsed.events);
+            if (castListener !== listener) return;
+            updateCastBar();
+            return readNext();
+          });
+        }
+        return readNext();
+      }).then(function () {
+        clearTimeout(watchdog);
+      }, function (error) {
+        clearTimeout(watchdog);
+        throw error;
       });
     }
 
-    function startCastPolling() {
-      stopCastPolling();
-      if (!OPTIONS.castPollMs || OPTIONS.castPollMs <= 0) return;
-      castTimer = setInterval(function () {
-        if (!cast || cast.lost || document.hidden) return;
-        refreshCast();
-      }, OPTIONS.castPollMs);
+    /** Listens for TV events, resuming the stream whenever it is closed. */
+    function startCastListener() {
+      if (!cast || cast.lost) return;
+      if (castListener && castListener.session === cast) return;
+      stopCastListener();
+
+      var listener = { session: cast, controller: null, timer: null, failures: 0 };
+      castListener = listener;
+
+      function listen() {
+        readCastStream(listener).catch(function (error) {
+          if (castListener !== listener) return;
+          var status = error && error.status;
+          if (status === 400 || status === 401 || status === 404 || status === 410) {
+            // Don't reconnect automatically: a new session would wake the TV app
+            endCast(L.castLost);
+            return;
+          }
+          listener.failures++;
+        }).then(function () {
+          if (castListener !== listener) return;
+          listener.timer = setTimeout(listen, Math.min(60000, 1000 * Math.pow(2, listener.failures)));
+        });
+      }
+      listen();
     }
 
-    function stopCastPolling() {
-      if (castTimer) clearInterval(castTimer);
-      castTimer = null;
+    function stopCastListener() {
+      var listener = castListener;
+      castListener = null;
+      if (!listener) return;
+      clearTimeout(listener.timer);
+      if (listener.controller) listener.controller.abort();
     }
 
     function handleCastFailure(error) {
@@ -940,7 +1077,7 @@
     }
 
     function endCast(message) {
-      stopCastPolling();
+      stopCastListener();
       cast = null;
       hideCastBar();
       applyCastingAppearance();
@@ -977,7 +1114,7 @@
 
       var active = cast;
       cast = null;
-      stopCastPolling();
+      stopCastListener();
       hideCastBar();
       applyCastingAppearance();
       clearCastRecord();
@@ -1573,7 +1710,7 @@
       refreshTimer = null;
     }
 
-    /** Run nothing while the tab is hidden (RAM/CPU friendly). */
+    /** Run no timers while the tab is hidden (RAM/CPU friendly); only the TV event stream stays open. */
     function onVisibilityChange() {
       if (document.hidden) {
         stopRefreshTimer();
@@ -1638,7 +1775,6 @@
         get: function () {
           return cast;
         },
-        refresh: refreshCast,
         terminate: terminateCast,
         toggle: toggleCastPlayback,
         next: nextOnTv,
@@ -1648,10 +1784,18 @@
 
     window.addEventListener('pagehide', function () {
       saveCastRecord();
-      stopCastPolling();
+      stopCastListener();
       stopRefreshTimer();
       clearInterval(burstTimer);
       burstTimer = null;
+    });
+    window.addEventListener('pageshow', function (event) {
+      if (!event.persisted) return;
+      syncCastFromRecord();
+      startCastListener();
+    });
+    window.addEventListener('storage', function (event) {
+      if (event.key === CAST_KEY) syncCastFromRecord();
     });
   }
 })();

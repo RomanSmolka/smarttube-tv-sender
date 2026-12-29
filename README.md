@@ -82,8 +82,9 @@ The code is stored locally and is only asked once.
 When a video is already playing on the TV, clicking 📺 again does **not** restart it — you get a short notice.
 Sending a different video reuses the same TV session, so no ghost devices pile up in SmartTube.
 
-The status bar restores itself after a reload by quietly reconnecting to the TV and asking what is
-actually playing; if the TV is off, the stale record is discarded.
+The status bar restores itself after a reload by reconnecting to the TV; if the TV is off, the stale record
+is discarded. Connecting brings SmartTube to the foreground, so only a cast that was last seen *playing* is
+restored. SmartTube reports a stopped video as paused, so the bar shows "paused" after you stop it on the TV.
 
 ## How it works
 
@@ -102,14 +103,16 @@ sequenceDiagram
     Y-->>B: SID, gsessionid, AID
     B->>Y: bc/bind setPlaylist (ofs=1, RID=2)
     Y->>T: play video
-    loop every 10 s
-        B->>Y: bc/bind getNowPlaying
-        Y-->>B: nowPlaying (video, time, state)
+    B->>Y: GET bc/bind (RID=rpc, stays open)
+    loop whenever something changes on the TV
+        T->>Y: nowPlaying / onStateChange
+        Y-->>B: video, time, state
     end
 ```
 
 The TV code is exchanged for a screen id, then for a short-lived lounge token. From there it is the same
-protocol the mobile app uses. Responses are length-prefixed chunks and are parsed byte-wise (UTF-8 safe).
+protocol the mobile app uses. The TV's state is only listened to, never polled: SmartTube comes to the
+foreground whenever it receives `getNowPlaying`, so polling would reopen the app after you leave it. Responses are length-prefixed chunks and are parsed byte-wise (UTF-8 safe).
 
 ## Settings
 
@@ -120,7 +123,6 @@ Edit the `OPTIONS` block at the top of `smarttube-sender.user.js`, then rebuild 
 | --- | --- | --- |
 | `pauseLocalAfterSend` | `true` | Pause the browser video after a successful send |
 | `showCastBar` | `true` | Show the bottom status bar |
-| `castPollMs` | `10000` | How often to refresh the TV state (ms); `0` disables it |
 | `restoreCastOnLoad` | `true` | Restore the cast bar when the page loads |
 
 ## Privacy
@@ -141,8 +143,8 @@ Edit the `OPTIONS` block at the top of `smarttube-sender.user.js`, then rebuild 
 | "Could not create a session with the TV" | Bring SmartTube to the foreground and try again (the app was probably killed in the background). |
 | "Pairing expired" | The token was revoked; press the button and enter a new TV code (it asks automatically). |
 | No cast bar | It only appears after a successful send; check `showCastBar`. |
-| The bar says "playing" but the TV is paused | The state refreshes every 10 s; some SmartTube builds do not support `getNowPlaying`, in which case the state stays optimistic. |
-| The bar did not come back after a reload | The TV was probably off (the record is discarded) or `restoreCastOnLoad` is disabled. |
+| The bar says "playing" but the TV is paused | The TV reports its state only when it changes; pause/resume once on the TV. If it stays wrong, stop the cast and send the video again. |
+| The bar did not come back after a reload | The video was paused or stopped, the TV was off (the record is discarded), or `restoreCastOnLoad` is disabled. |
 | Local video keeps playing | `pauseLocalAfterSend` is disabled. |
 
 If the unofficial Lounge API changes, the extension may stop working. A reliable local fallback is sending
@@ -151,7 +153,7 @@ the URL over ADB: SmartTube handles `youtu.be` links natively.
 ## Development
 
 ```bash
-node test/lounge.test.cjs        # pure helpers: 22 tests
+node test/lounge.test.cjs        # pure helpers: 24 tests
 node test/extension.test.cjs     # extension package consistency: 12 tests
 
 ./scripts/build-extension.sh     # regenerate extension/content.js + icons
