@@ -2,8 +2,8 @@
 'use strict';
 
 /**
- * Extension ikonlarını (16/32/48/128 px) bağımlılık olmadan üretir.
- * Tasarım: yuvarlatılmış kare (YouTube kırmızısı) + beyaz oynat üçgeni.
+ * Generates the extension icons (16/32/48/128 px) without dependencies.
+ * Design: rounded square (YouTube red) + white play triangle.
  *
  *   node scripts/make-icons.cjs
  */
@@ -41,13 +41,13 @@ function encodePng(size, pixels) {
   const stride = size * 4;
   const raw = Buffer.alloc(size * (stride + 1));
   for (let y = 0; y < size; y++) {
-    raw[y * (stride + 1)] = 0; // filtre: yok
+    raw[y * (stride + 1)] = 0; // filter: none
     pixels.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
   }
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0);
   ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit derinliği
+  ihdr[8] = 8; // bit depth
   ihdr[9] = 6; // RGBA
   return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
@@ -84,7 +84,7 @@ function sample(x, y) {
 
 function render(size) {
   const pixels = Buffer.alloc(size * size * 4);
-  const samples = 4; // 4x4 süper örnekleme (kenarlar yumuşak)
+  const samples = 4; // 4x4 supersampling (smooth edges)
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       let r = 0;

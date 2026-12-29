@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# GitHub Releases için dağıtılabilir eklenti zip'ini üretir.
+# Builds the distributable extension zip for GitHub Releases.
 #
 #   ./scripts/package.sh
-#   → dist/smarttube-tv-sender-v<surum>.zip
+#   → dist/smarttube-tv-sender-v<version>.zip
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

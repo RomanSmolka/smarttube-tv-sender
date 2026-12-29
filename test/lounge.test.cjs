@@ -1,6 +1,6 @@
 /**
- * Saf yardımcı fonksiyonların testleri.
- * Çalıştır: node test/lounge.test.cjs
+ * Tests for the pure helper functions.
+ * Run: node test/lounge.test.cjs
  */
 'use strict';
 
@@ -69,9 +69,9 @@ test('too short video id is rejected', () => {
   assert.strictEqual(helper.videoIdFromUrl('https://www.youtube.com/watch?v=abc'), null);
 });
 
-// --- Lounge yanıt ayrıştırma ------------------------------------------------
+// --- Lounge response parsing ------------------------------------------------
 
-/** Lounge `bc/bind` yanıtını üretir: uzunluk öneki + JSON dizisi. */
+/** Builds a Lounge `bc/bind` response: length prefix + JSON array. */
 function encodeChunk(events) {
   const json = JSON.stringify(events);
   return Buffer.byteLength(json, 'utf8') + '\n' + json;
@@ -145,33 +145,19 @@ test('kesilmiş yanıt çökmeden kısmi sonuç döner', () => {
 
 // --- pickLocale -------------------------------------------------------------
 
-test('pickLocale: Türkçe sistem dili', () => {
-  assert.strictEqual(helper.pickLocale(['tr-TR', 'en-US']), 'tr');
-});
-
-test('pickLocale: İspanyolca sistem dili', () => {
-  assert.strictEqual(helper.pickLocale(['es-ES', 'en-US']), 'es');
-  assert.strictEqual(helper.pickLocale(['es-419']), 'es');
-});
-
-test('pickLocale: İngilizce sistem dili', () => {
+test('pickLocale: English system language', () => {
   assert.strictEqual(helper.pickLocale(['en-GB']), 'en');
 });
 
-test('pickLocale: desteklenmeyen diller atlanır', () => {
-  assert.strictEqual(helper.pickLocale(['de-DE', 'fr-FR', 'es-MX']), 'es');
-  assert.strictEqual(helper.pickLocale(['de-DE', 'fr-FR']), 'en');
+test('pickLocale: unsupported languages fall back to English', () => {
+  assert.strictEqual(helper.pickLocale(['tr-TR', 'es-ES']), 'en');
 });
 
-test('pickLocale: boş/bozuk girdi İngilizceye düşer', () => {
+test('pickLocale: empty/invalid input falls back to English', () => {
   assert.strictEqual(helper.pickLocale([]), 'en');
   assert.strictEqual(helper.pickLocale(null), 'en');
   assert.strictEqual(helper.pickLocale(undefined), 'en');
   assert.strictEqual(helper.pickLocale([null, '', '  ']), 'en');
-});
-
-test('pickLocale: büyük harf ve boşluk toleransı', () => {
-  assert.strictEqual(helper.pickLocale([' TR-tr ']), 'tr');
 });
 
 console.log('\n' + passed + ' geçti, ' + failed + ' başarısız');

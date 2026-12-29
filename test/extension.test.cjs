@@ -1,10 +1,10 @@
 'use strict';
 
 /**
- * Eklenti paketinin tutarlılığını doğrular:
- *   - manifest geçerli mi, sürüm userscript ile aynı mı?
- *   - content.js, userscript kaynağıyla birebir aynı mı (kayma olmasın)?
- *   - ikonlar geçerli PNG mi?
+ * Verifies the consistency of the extension package:
+ *   - is the manifest valid, and does its version match the userscript?
+ *   - is content.js identical to the userscript source (no drift)?
+ *   - are the icons valid PNGs?
  *
  *   node test/extension.test.cjs
  */
@@ -58,8 +58,8 @@ test('manifest: ad/açıklama yerelleştirilmiş', () => {
   assert.strictEqual(manifest.default_locale, 'en');
 });
 
-test('yerelleştirme: tr/en/es mesajları eksiksiz', () => {
-  for (const locale of ['tr', 'en', 'es']) {
+test('localization: messages are complete', () => {
+  for (const locale of ['en']) {
     const file = path.join(EXTENSION, '_locales', locale, 'messages.json');
     assert.ok(fs.existsSync(file), locale + '/messages.json yok');
     const messages = JSON.parse(fs.readFileSync(file, 'utf8'));

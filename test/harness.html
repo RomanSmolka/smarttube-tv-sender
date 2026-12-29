@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- YouTube'un uyguladığı kısıt: innerHTML gibi TrustedHTML isteyen API'leri engeller -->
+<!-- The restriction YouTube enforces: blocks APIs that require TrustedHTML, such as innerHTML -->
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
 <title>SmartTube Sender — test koşumu</title>
 <style>
@@ -12,7 +12,7 @@
   pre { background: #1b1b1b; border: 1px solid #2c2c2c; border-radius: 10px; padding: 14px; overflow: auto; max-height: 52vh; }
   code { color: #7ee787; }
 
-  /* Gerçek YouTube oynatıcısının küçük bir taklidi: sağ alt kontrol kümesi */
+  /* A small imitation of the real YouTube player: bottom-right controls */
   .html5-video-player { position: relative; width: 640px; height: 360px; background: #000; margin: 0 0 18px; overflow: hidden; }
   .html5-video-player video { width: 100%; height: 100%; display: block; background: #000; }
   .ytp-right-controls { position: absolute; right: 0; bottom: 0; display: flex; align-items: center; height: 40px; padding: 0 6px; }
@@ -38,13 +38,13 @@
 <pre id="log">hazır</pre>
 
 <script>
-  // Test dili: sessionStorage['stc:lang'] (varsayılan tr-TR). Userscript
-  // navigator.languages ile sistemi taklit ettiğimiz için bunu okuyor.
-  var testLang = sessionStorage.getItem('stc:lang') || 'tr-TR';
+  // Test language: sessionStorage['stc:lang'] (default en-US). The userscript
+  // reads it because we fake the system through navigator.languages.
+  var testLang = sessionStorage.getItem('stc:lang') || 'en-US';
   Object.defineProperty(navigator, 'language', { get: function () { return testLang; }, configurable: true });
   Object.defineProperty(navigator, 'languages', { get: function () { return [testLang, 'en-US']; }, configurable: true });
 
-  // --- test durumu -----------------------------------------------------------
+  // --- test state ------------------------------------------------------------
   window.__test = {
     log: [],
     pass: 0,
@@ -78,11 +78,11 @@
     window.__test.videoId = 'dQw4w9WgXcQ';
   };
 
-  // Yerel videonun duraklatıldığını doğrulayabilmek için pause'u gözlemle
+  // Observe pause so we can verify that the local video was paused
   var player = document.querySelector('#movie_player video');
   player.pause = function () { window.__test.pauseCalled = true; logLine('bilgi', 'yerel video duraklatıldı'); };
 
-  // --- sahte konum: youtube.com/watch?v=... ---------------------------------
+  // --- fake location: youtube.com/watch?v=... --------------------------------
   var RealURL = window.URL;
   window.URL = class extends RealURL {
     constructor(input, base) {
@@ -94,7 +94,7 @@
     }
   };
 
-  // --- sahte Lounge API ------------------------------------------------------
+  // --- fake Lounge API -------------------------------------------------------
   var EVENT_ID = 100;
   function encodeChunk(events) {
     var json = JSON.stringify(events);
@@ -133,7 +133,7 @@
     if (path === 'bc/bind') {
       if (window.__test.commandStatus !== 200) return send('{"error":"denied"}', window.__test.commandStatus);
 
-      // Bağlantı kurma isteği
+      // Connection request
       if (body.indexOf('id=SCREEN-1') >= 0) return send(encodeChunk(HANDSHAKE));
 
       var params = new URLSearchParams(body);

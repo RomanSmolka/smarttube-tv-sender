@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Userscript kaynağından Chrome/Chromium eklentisini üretir.
+# Generates the Chrome/Chromium extension from the userscript source.
 #
 #   ./scripts/build-extension.sh
 #
-# Sonrasında: chrome://extensions → Geliştirici modu → "Paketlenmemiş öğe yükle"
-# → smarttube-tv-sender/extension klasörünü seç. Güncellemeden sonra eklentinin
-# "Yenile" düğmesine bas.
+# Then: chrome://extensions → Developer mode → "Load unpacked"
+# → select the smarttube-tv-sender/extension folder. After an update, press the
+# extension's "Reload" button.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -22,8 +22,8 @@ mkdir -p extension/icons
 node scripts/make-icons.cjs >/dev/null
 
 {
-  echo "// OTOMATİK ÜRETİLDİ — elle düzenlemeyin."
-  echo "// Kaynak: smarttube-sender.user.js (v${VERSION}) — güncellemek için: ./scripts/build-extension.sh"
+  echo "// AUTO-GENERATED — do not edit by hand."
+  echo "// Source: smarttube-sender.user.js (v${VERSION}) — to update: ./scripts/build-extension.sh"
   sed '1,/^\/\/ ==\/UserScript==$/d' "$SOURCE"
 } > extension/content.js
 

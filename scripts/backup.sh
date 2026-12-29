@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Çalışan userscript'i sürüm numarasıyla backups/ klasörüne kopyalar.
+# Copies the working userscript into backups/ with its version number.
 #
 #   ./scripts/backup.sh
 #
-# Geri yüklemek için:  ./scripts/restore.sh <sürüm>
+# To restore:  ./scripts/restore.sh <version>
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

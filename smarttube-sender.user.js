@@ -1,18 +1,14 @@
 // ==UserScript==
-// @name         SmartTube TV'ye Gönder
-// @name:en      Send to SmartTube
+// @name         Send to SmartTube
 // @namespace    https://github.com/chngrkvc/smarttube-tv-sender
 // @version      1.3.0
-// @description  YouTube'da izlediğin videoyu SmartTube (Android TV) uygulamasında açar. Ekran yansıtma yapmaz; video TV'de native oynar. Düğme oynatıcı kontrol çubuğunda; yayın çubuğu sayfa yenilense de kaybolmaz. Türkçe/İngilizce/İspanyolca arayüz.
-// @description:en Open the YouTube video you are watching in SmartTube on your Android TV. No screen mirroring; plays natively.
+// @description  Open the YouTube video you are watching in SmartTube on your Android TV. No screen mirroring; plays natively.
 // @author       Cihangir Kavcı (chngrkvc)
 // @license      MIT
 // @match        https://www.youtube.com/*
 // @run-at       document-idle
 // @grant        none
 // @noframes
-// @updateURL    https://raw.githubusercontent.com/chngrkvc/smarttube-tv-sender/main/smarttube-sender.user.js
-// @downloadURL  https://raw.githubusercontent.com/chngrkvc/smarttube-tv-sender/main/smarttube-sender.user.js
 // ==/UserScript==
 
 /* eslint-disable no-empty */
@@ -20,15 +16,15 @@
   'use strict';
 
   /**
-   * Bu script YouTube Lounge API'sini (telefon YouTube uygulamasındaki
-   * "TV'ye gönder" ile aynı mekanizma) kullanır:
+   * This script uses the YouTube Lounge API (the same mechanism as "Cast to TV"
+   * in the YouTube mobile app):
    *
-   *   1) SmartTube ekranda gösterdiği TV kodunu `pairing/get_screen` ile
-   *      `screenId`'ye çevirir (giriş/hesap GEREKMEZ).
-   *   2) `pairing/get_lounge_token_batch` ile o ekran için geçici token alır.
-   *   3) `bc/bind` + `setPlaylist` ile videoyu TV'de açar.
+   *   1) Exchanges the TV code shown by SmartTube for a `screenId` via
+   *      `pairing/get_screen` (NO sign-in/account needed).
+   *   2) Gets a temporary token for that screen via `pairing/get_lounge_token_batch`.
+   *   3) Opens the video on the TV with `bc/bind` + `setPlaylist`.
    *
-   * Tüm istekler youtube.com'a yapılır; 3. taraf sunucu yoktur, çerez gönderilmez.
+   * All requests go to youtube.com; there is no third-party server and no cookies are sent.
    */
 
   var API_BASE = 'https://www.youtube.com/api/lounge/';
@@ -36,14 +32,14 @@
   var CAST_KEY = 'smarttube-sender:cast';
   var VIDEO_ID_RE = /^[-\w]{11}$/;
   var SENDER_NAME = 'SmartTube Web Sender';
-  var SUPPORTED_LOCALES = ['tr', 'en', 'es'];
+  var SUPPORTED_LOCALES = ['en'];
 
   /**
-   * Sistem/tarayıcı dilleri listesinden desteklenen ilk dili seçer.
-   * Eşleşme yoksa İngilizceye düşer.
+   * Picks the first supported language from the system/browser language list.
+   * Falls back to English when nothing matches.
    *
-   * @param {string[]} candidates öncelik sırasına göre dil kodları ("tr-TR", "en-US"...)
-   * @returns {'tr'|'en'|'es'}
+   * @param {string[]} candidates language codes in priority order ("en-US", "de-DE"...)
+   * @returns {'en'}
    */
   function pickLocale(candidates) {
     for (var i = 0; i < (candidates || []).length; i++) {
@@ -53,59 +49,21 @@
     return 'en';
   }
 
-  /** Kullanıcı ayarları. */
+  /** User settings. */
   var OPTIONS = {
-    /** Gönderim başarılı olunca Mac'teki video duraklatılsın mı? */
+    /** Pause the video on the Mac after a successful send? */
     pauseLocalAfterSend: true,
-    /** Alttaki "TV'de oynatılıyor" çubuğu gösterilsin mi? */
+    /** Show the "Playing on TV" bar at the bottom? */
     showCastBar: true,
-    /** TV durumunu kaç ms'de bir tazelensin (0 = kapalı). */
+    /** How often to refresh the TV state, in ms (0 = off). */
     castPollMs: 10000,
-    /** Sayfa yenilenince/açılınca süren yayın geri yüklensin mi? */
+    /** Restore an ongoing cast when the page is reloaded/opened? */
     restoreCastOnLoad: true
   };
 
   var STRINGS = {
-    tr: {
-      btnIdle: '📺 TV\'de aç',
-      btnSending: 'Gönderiliyor…',
-      btnSent: '✓ Gönderildi',
-      btnError: '⚠ Gönderilemedi',
-      tooltip: 'Videoyu SmartTube\'da aç (sağ tık: eşleştirmeyi sıfırla)',
-      dialogTitle: 'SmartTube ile eşleştir',
-      dialogText: 'TV\'de SmartTube\'u aç → Ayarlar → Remote control → ekrandaki kodu buraya gir. Kod yalnızca bir kez sorulur.',
-      dialogPlaceholder: 'TV kodu',
-      dialogOk: 'Bağlan',
-      dialogCancel: 'İptal',
-      dialogEmpty: 'Kodu girmedin.',
-      errBadCode: 'TV kodu geçersiz ya da süresi dolmuş. SmartTube → Ayarlar → Remote control\'den yeni kod al.',
-      errExpired: 'Eşleştirme süresi doldu. Butona tekrar basıp yeni TV kodunu gir.',
-      errOffline: 'TV\'de SmartTube açık değil. Uygulamayı açıp tekrar dene.',
-      errSession: 'TV ile oturum kurulamadı. Tekrar dene.',
-      errTimeout: 'TV yanıt vermedi (zaman aşımı). Tekrar dene.',
-      errGeneric: 'Beklenmeyen hata',
-      errResponse: 'Beklenmeyen yanıt',
-      errNoVideo: 'Bu sayfada bir YouTube videosu bulunamadı.',
-      msgPaired: 'TV eşleştirildi ✓',
-      msgReset: 'Eşleştirme sıfırlandı.',
-      msgNotPaired: 'Sıfırlanacak bir eşleştirme yok.',
-      confirmReset: 'SmartTube eşleştirmesi sıfırlansın mı? Bir sonraki gönderimde TV kodu yeniden sorulur.',
-      castPlaying: 'TV\'de oynatılıyor',
-      castPaused: 'TV\'de duraklatıldı',
-      castBuffering: 'TV\'de yükleniyor',
-      castEnded: 'TV\'de bitti',
-      castOffline: 'TV bağlantısı koptu',
-      castPause: 'TV\'de duraklat',
-      castPlay: 'TV\'de oynat',
-      castNext: 'TV\'de sonraki video',
-      castStop: 'Yayını bitir',
-      castAlready: 'Bu video zaten TV\'de oynatılıyor.',
-      castStopped: 'TV bağlantısı kesildi.',
-      castLost: 'TV bağlantısı koptu. Videoyu yeniden gönder.',
-      castCommandFailed: 'TV komutu gönderilemedi.'
-    },
     en: {
-      btnIdle: '📺 Play on TV',
+      btnIdle: 'SmartTube',
       btnSending: 'Sending…',
       btnSent: '✓ Sent',
       btnError: '⚠ Failed',
@@ -141,99 +99,283 @@
       castStopped: 'TV connection closed.',
       castLost: 'TV connection lost. Send the video again.',
       castCommandFailed: 'Could not send the command to the TV.'
-    },
-    es: {
-      btnIdle: '📺 Ver en TV',
-      btnSending: 'Enviando…',
-      btnSent: '✓ Enviado',
-      btnError: '⚠ Error al enviar',
-      tooltip: 'Abrir el vídeo en SmartTube (clic derecho: restablecer emparejamiento)',
-      dialogTitle: 'Emparejar con SmartTube',
-      dialogText: 'Abre SmartTube en la TV → Ajustes → Remote control → escribe aquí el código que aparece. Solo se pide una vez.',
-      dialogPlaceholder: 'Código de TV',
-      dialogOk: 'Conectar',
-      dialogCancel: 'Cancelar',
-      dialogEmpty: 'No has introducido el código.',
-      errBadCode: 'El código de TV no es válido o ha caducado. Consigue uno nuevo en SmartTube → Ajustes → Remote control.',
-      errExpired: 'El emparejamiento ha caducado. Pulsa el botón y vuelve a introducir el código de TV.',
-      errOffline: 'SmartTube no está abierto en la TV. Abre la app e inténtalo de nuevo.',
-      errSession: 'No se pudo crear la sesión con la TV. Inténtalo de nuevo.',
-      errTimeout: 'La TV no respondió (tiempo de espera agotado). Inténtalo de nuevo.',
-      errGeneric: 'Error inesperado',
-      errResponse: 'Respuesta inesperada',
-      errNoVideo: 'No se ha encontrado ningún vídeo de YouTube en esta página.',
-      msgPaired: 'TV emparejada ✓',
-      msgReset: 'Emparejamiento restablecido.',
-      msgNotPaired: 'No hay ningún emparejamiento que restablecer.',
-      confirmReset: '¿Restablecer el emparejamiento con SmartTube? El código de TV se pedirá de nuevo en el próximo envío.',
-      castPlaying: 'Reproduciendo en la TV',
-      castPaused: 'En pausa en la TV',
-      castBuffering: 'Cargando en la TV',
-      castEnded: 'Finalizado en la TV',
-      castOffline: 'Conexión con la TV perdida',
-      castPause: 'Pausar en la TV',
-      castPlay: 'Reproducir en la TV',
-      castNext: 'Siguiente vídeo en la TV',
-      castStop: 'Dejar de emitir',
-      castAlready: 'Este vídeo ya se está reproduciendo en la TV.',
-      castStopped: 'Conexión con la TV cerrada.',
-      castLost: 'Conexión con la TV perdida. Envía el vídeo otra vez.',
-      castCommandFailed: 'No se pudo enviar el comando a la TV.'
     }
   };
 
   var STYLE = [
-    '#smarttube-sender-button{position:fixed;z-index:2147483000;bottom:80px;right:24px;display:none;align-items:center;gap:8px;padding:10px 16px;border:1px solid rgba(255,255,255,.16);border-radius:999px;background:rgba(18,18,18,.9);color:#fff;font:500 13px/1.2 "YouTube Sans",Roboto,system-ui,-apple-system,sans-serif;letter-spacing:.2px;cursor:pointer;opacity:.85;user-select:none;-webkit-user-select:none;box-shadow:0 6px 24px rgba(0,0,0,.45);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);transition:background .15s ease,transform .12s ease,opacity .2s ease}',
-    '#smarttube-sender-button[data-visible="1"]{display:inline-flex}',
-    '#smarttube-sender-button[data-on="shorts"]{left:16px;right:auto;bottom:96px}',
-    '#smarttube-sender-button:hover{background:rgba(255,255,255,.16);opacity:1}',
-    '#smarttube-sender-button:active{transform:scale(.97)}',
-    '#smarttube-sender-button[data-state="sending"]{opacity:.75;cursor:progress}',
-    '#smarttube-sender-button[data-state="sent"]{background:#1a7f37;border-color:rgba(255,255,255,.25)}',
-    '#smarttube-sender-button[data-state="error"]{background:#7f1d1d}',
-    '#smarttube-sender-button[data-casting="1"]{background:#1565c0;border-color:rgba(255,255,255,.35)}',
-    '#smarttube-sender-button .stb-icon{font-size:15px;line-height:1}',
-    '#smarttube-sender-button .stb-label{white-space:nowrap}',
-    '#smarttube-sender-button[data-in-controls="1"]{position:static;width:36px;height:100%;min-width:36px;padding:0;margin:0;gap:0;border:0;border-radius:0;background:transparent;box-shadow:none;opacity:.85;font-size:0;vertical-align:top}',
-    '#smarttube-sender-button[data-in-controls="1"]:hover{background:transparent;opacity:1}',
-    '#smarttube-sender-button[data-in-controls="1"]:active{transform:none}',
-    '#smarttube-sender-button[data-in-controls="1"][data-state="sent"]{background:transparent}',
-    '#smarttube-sender-button[data-in-controls="1"][data-state="error"]{background:transparent}',
-    '#smarttube-sender-button[data-in-controls="1"][data-casting="1"]{background:transparent;box-shadow:inset 0 -2px 0 0 #3ea6ff}',
-    '#smarttube-sender-button[data-in-controls="1"] .stb-icon{font-size:19px}',
-    '#smarttube-sender-button[data-in-controls="1"] .stb-label{display:none}',
-    '#smarttube-castbar{position:fixed;z-index:2147482999;left:50%;transform:translateX(-50%);bottom:24px;display:none;width:min(560px,calc(100vw - 32px));align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:rgba(20,20,20,.94);border:1px solid rgba(255,255,255,.14);box-shadow:0 12px 40px rgba(0,0,0,.55);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#fff;font:400 13px/1.3 "YouTube Sans",Roboto,system-ui,-apple-system,sans-serif}',
-    '#smarttube-castbar[data-visible="1"]{display:flex}',
-    '#smarttube-castbar[data-on="shorts"]{bottom:96px}',
-    '#smarttube-castbar .stc-progress{position:absolute;left:10px;right:10px;top:0;height:3px;border-radius:3px;background:rgba(255,255,255,.16);overflow:hidden}',
-    '#smarttube-castbar .stc-progress i{display:block;height:100%;width:0;background:#3ea6ff;transition:width .5s ease}',
-    '#smarttube-castbar .stc-thumb{width:64px;height:36px;border-radius:6px;object-fit:cover;background:#000;flex:0 0 auto}',
-    '#smarttube-castbar .stc-meta{flex:1 1 auto;min-width:0}',
-    '#smarttube-castbar .stc-title{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '#smarttube-castbar .stc-status{color:#3ea6ff;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '#smarttube-castbar[data-lost="1"] .stc-status{color:#ff6b6b}',
-    '#smarttube-castbar .stc-actions{display:flex;align-items:center;gap:4px;flex:0 0 auto}',
-    '#smarttube-castbar .stc-btn{width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:50%;background:transparent;color:#fff;font-size:15px;line-height:1;cursor:pointer;transition:background .15s ease}',
-    '#smarttube-castbar .stc-btn:hover{background:rgba(255,255,255,.16)}',
-    '#smarttube-castbar .stc-close{font-size:13px;color:#bbb}',
-    '#smarttube-sender-toast{position:fixed;z-index:2147483001;left:50%;bottom:112px;max-width:340px;padding:12px 14px;border-radius:10px;background:rgba(18,18,18,.97);color:#fff;border-left:3px solid #ff0033;font:400 13px/1.45 Roboto,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.5);opacity:0;transform:translateX(-50%) translateY(6px);transition:opacity .18s ease,transform .18s ease;pointer-events:none}',
-    '#smarttube-sender-toast[data-visible="1"]{opacity:1;transform:translateX(-50%)}',
-    '#smarttube-sender-toast[data-kind="ok"]{border-left-color:#34d058}',
-    '#smarttube-sender-toast[data-kind="warn"]{border-left-color:#f0b429}',
-    '#smarttube-sender-overlay{position:fixed;inset:0;z-index:2147483002;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.62)}',
-    '#smarttube-sender-dialog{width:min(430px,calc(100vw - 32px));background:#212121;color:#fff;border-radius:14px;padding:22px;box-shadow:0 24px 60px rgba(0,0,0,.6);font:400 14px/1.5 Roboto,system-ui,sans-serif}',
-    '#smarttube-sender-dialog h2{margin:0 0 8px;font-size:17px;font-weight:600}',
-    '#smarttube-sender-dialog p{margin:0 0 16px;color:#aaa;font-size:13px}',
-    '#smarttube-sender-dialog input{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:10px;border:1px solid #444;background:#121212;color:#fff;font:600 18px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:2px;text-align:center;outline:none}',
-    '#smarttube-sender-dialog input:focus{border-color:#ff0033}',
-    '#smarttube-sender-dialog .sts-err{color:#ff6b6b;font-size:12px;min-height:16px;margin-top:8px}',
-    '#smarttube-sender-dialog .sts-row{display:flex;justify-content:flex-end;gap:10px;margin-top:14px}',
-    '#smarttube-sender-dialog button{padding:9px 16px;border-radius:999px;border:1px solid transparent;font:500 13px/1 Roboto,system-ui,sans-serif;cursor:pointer}',
-    '#smarttube-sender-dialog button.sts-primary{background:#ff0033;color:#fff}',
-    '#smarttube-sender-dialog button.sts-ghost{background:transparent;color:#ddd;border-color:#444}'
+    `#smarttube-sender-button {
+      position: relative;
+      align-items: center;
+      justify-content: center;
+      display: none;
+    }`,
+    `#smarttube-sender-button[data-visible="1"] {
+      display: inline-flex;
+    }`,
+    `#smarttube-sender-button:hover {
+      background: rgba(255,255,255,.16);
+      opacity: 1;
+    }`,
+    `#smarttube-sender-button:active {
+      transform: scale(.97);
+    }`,
+    `#smarttube-sender-button[data-state="sending"] {
+      opacity: .75;
+      cursor: progress;
+    }`,
+    `#smarttube-sender-button[data-state="sent"] {
+      background: #1a7f37;
+      border-color: rgba(255,255,255,.25);
+    }`,
+    `#smarttube-sender-button[data-state="error"] {
+      background: #7f1d1d;
+    }`,
+    `#smarttube-sender-button[data-casting="1"] {
+      background: #1565c0;
+      border-color: rgba(255,255,255,.35);
+    }`,
+    `#smarttube-sender-button .stb-icon {
+      font-size: 15px;
+      line-height: 1;
+    }`,
+    `#smarttube-sender-button .stb-label {
+      white-space: nowrap;
+    }`,
+    `#smarttube-sender-button[data-in-controls="1"]:hover {
+      background: transparent;
+      opacity: 1;
+    }`,
+    `#smarttube-sender-button[data-in-controls="1"]:active {
+      transform: none;
+    }`,
+    `#smarttube-sender-button[data-in-controls="1"][data-state="sent"] {
+      background: transparent;
+    }`,
+    `#smarttube-sender-button[data-in-controls="1"][data-state="error"] {
+      background: transparent;
+    }`,
+    `#smarttube-sender-button[data-in-controls="1"][data-casting="1"] {
+      background: transparent;
+      box-shadow: inset 0 -2px 0 0 #3ea6ff;
+    }`,
+    `#smarttube-sender-button[data-in-controls="1"] .stb-icon {
+      font-size: 19px;
+    }`,
+    `#smarttube-sender-button[data-in-controls="1"] .stb-label {
+      display: none;
+    }`,
+    `#smarttube-sender-button[data-on="shorts"] {
+      background: rgba(0, 0, 0, 0.05);
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }`,
+    `#smarttube-sender-button[data-on="shorts"]:hover {
+      background: rgba(0, 0, 0, 0.1);
+    }`,
+    `#smarttube-castbar {
+      position: fixed;
+      z-index: 2147482999;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: 24px;
+      display: none;
+      width: min(560px,calc(100vw - 32px));
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: rgba(20,20,20,.94);
+      border: 1px solid rgba(255,255,255,.14);
+      box-shadow: 0 12px 40px rgba(0,0,0,.55);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+      color: #fff;
+      font: 400 13px/1.3 "YouTube Sans",Roboto,system-ui,-apple-system,sans-serif;
+    }`,
+    `#smarttube-castbar[data-visible="1"] {
+      display: flex;
+    }`,
+    `#smarttube-castbar[data-on="shorts"] {
+      bottom: 96px;
+    }`,
+    `#smarttube-castbar .stc-progress {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      top: 0;
+      height: 3px;
+      border-radius: 3px;
+      background: rgba(255,255,255,.16);
+      overflow: hidden;
+    }`,
+    `#smarttube-castbar .stc-progress i {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: #3ea6ff;
+      transition: width .5s ease;
+    }`,
+    `#smarttube-castbar .stc-thumb {
+      width: 64px;
+      height: 36px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: #000;
+      flex: 0 0 auto;
+    }`,
+    `#smarttube-castbar .stc-meta {
+      flex: 1 1 auto;
+      min-width: 0;
+    }`,
+    `#smarttube-castbar .stc-title {
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }`,
+    `#smarttube-castbar .stc-status {
+      color: #3ea6ff;
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }`,
+    `#smarttube-castbar[data-lost="1"] .stc-status {
+      color: #ff6b6b;
+    }`,
+    `#smarttube-castbar .stc-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex: 0 0 auto;
+    }`,
+    `#smarttube-castbar .stc-btn {
+      width: 34px;
+      height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: #fff;
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+      transition: background .15s ease;
+    }`,
+    `#smarttube-castbar .stc-btn:hover {
+      background: rgba(255,255,255,.16);
+    }`,
+    `#smarttube-castbar .stc-close {
+      font-size: 13px;
+      color: #bbb;
+    }`,
+    `#smarttube-sender-toast {
+      position: fixed;
+      z-index: 2147483001;
+      left: 50%;
+      bottom: 112px;
+      max-width: 340px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(18,18,18,.97);
+      color: #fff;
+      border-left: 3px solid #ff0033;
+      font: 400 13px/1.45 Roboto,system-ui,sans-serif;
+      box-shadow: 0 10px 30px rgba(0,0,0,.5);
+      opacity: 0;
+      transform: translateX(-50%) translateY(6px);
+      transition: opacity .18s ease,transform .18s ease;
+      pointer-events: none;
+    }`,
+    `#smarttube-sender-toast[data-visible="1"] {
+      opacity: 1;
+      transform: translateX(-50%);
+    }`,
+    `#smarttube-sender-toast[data-kind="ok"] {
+      border-left-color: #34d058;
+    }`,
+    `#smarttube-sender-toast[data-kind="warn"] {
+      border-left-color: #f0b429;
+    }`,
+    `#smarttube-sender-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483002;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,.62);
+    }`,
+    `#smarttube-sender-dialog {
+      width: min(430px,calc(100vw - 32px));
+      background: #212121;
+      color: #fff;
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0,0,0,.6);
+      font: 400 14px/1.5 Roboto,system-ui,sans-serif;
+    }`,
+    `#smarttube-sender-dialog h2 {
+      margin: 0 0 8px;
+      font-size: 17px;
+      font-weight: 600;
+    }`,
+    `#smarttube-sender-dialog p {
+      margin: 0 0 16px;
+      color: #aaa;
+      font-size: 13px;
+    }`,
+    `#smarttube-sender-dialog input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #444;
+      background: #121212;
+      color: #fff;
+      font: 600 18px/1 ui-monospace,SFMono-Regular,Menlo,monospace;
+      letter-spacing: 2px;
+      text-align: center;
+      outline: none;
+    }`,
+    `#smarttube-sender-dialog input:focus {
+      border-color: #ff0033;
+    }`,
+    `#smarttube-sender-dialog .sts-err {
+      color: #ff6b6b;
+      font-size: 12px;
+      min-height: 16px;
+      margin-top: 8px;
+    }`,
+    `#smarttube-sender-dialog .sts-row {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 14px;
+    }`,
+    `#smarttube-sender-dialog button {
+      padding: 9px 16px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      font: 500 13px/1 Roboto,system-ui,sans-serif;
+      cursor: pointer;
+    }`,
+    `#smarttube-sender-dialog button.sts-primary {
+      background: #ff0033;
+      color: #fff;
+    }`,
+    `#smarttube-sender-dialog button.sts-ghost {
+      background: transparent;
+      color: #ddd;
+      border-color: #444;
+    }`
   ].join('\n');
 
-  // --- Saf yardımcılar (test edilebilir) ------------------------------------
+  // --- Pure helpers (testable) ----------------------------------------------
 
   function videoIdFromUrl(href) {
     try {
@@ -275,15 +417,15 @@
   }
 
   /**
-   * Lounge `bc/bind` yanıtı: uzunluk önekli, art arda JSON parçaları.
-   * Önek BAYT cinsindendir, bu yüzden ayrıştırma bayt bazında yapılır.
-   * Girdi: Uint8Array/ArrayBuffer veya metin.
+   * Lounge `bc/bind` response: consecutive length-prefixed JSON chunks.
+   * The prefix counts BYTES, so parsing is done byte by byte.
+   * Input: Uint8Array/ArrayBuffer or text.
    */
   function parseLoungeResponse(input) {
     var bytes = toBytes(input);
     var i = 0;
 
-    // Google delta protokolü koruması: )]}'
+    // Google delta protocol guard: )]}'
     if (bytes[0] === 0x29 && bytes[1] === 0x5d && bytes[2] === 0x7d && bytes[3] === 0x27) {
       while (i < bytes.length && bytes[i] !== 0x0a) i++;
       i++;
@@ -341,7 +483,7 @@
       : undefined;
   }
 
-  // --- Node (test) çıkışı ---------------------------------------------------
+  // --- Node (test) export ---------------------------------------------------
 
   if (typeof document === 'undefined' && typeof module === 'object' && module.exports) {
     module.exports = {
@@ -353,7 +495,7 @@
     return;
   }
 
-  // --- Tarayıcı (userscript) ------------------------------------------------
+  // --- Browser (userscript) -------------------------------------------------
 
   bootstrap();
 
@@ -379,13 +521,13 @@
     var burstTimer = null;
     var waitingSince = 0;
 
-    /** Aktif yayın oturumu (yoksa null). */
+    /** Active cast session (null if none). */
     var cast = null;
-    /** TV durumunu tazeleyen zamanlayıcı. */
+    /** Timer that refreshes the TV state. */
     var castTimer = null;
-    /** Cast çubuğunun DOM referansları. */
+    /** DOM references of the cast bar. */
     var castBar = null;
-    /** Açılışta çalışan geri yükleme (varsa Promise). */
+    /** Restore running at startup (a Promise, if any). */
     var restoring = null;
 
     var UserError = function (kind, message) {
@@ -437,7 +579,7 @@
       });
     }
 
-    // --- Eşleştirme -------------------------------------------------------
+    // --- Pairing ----------------------------------------------------------
 
     function pairWithCode(code) {
       return apiJson('pairing/get_screen', { pairing_code: code }).then(function (data) {
@@ -490,7 +632,7 @@
       });
     }
 
-    // --- Yayın oturumu (cast) ---------------------------------------------
+    // --- Cast session -----------------------------------------------------
 
     function castCommonParams(rid) {
       return {
@@ -507,7 +649,7 @@
       };
     }
 
-    /** Gelen olayları oturum durumuna işler. */
+    /** Applies incoming events to the session state. */
     function applyEvents(bytes) {
       var events = parseLoungeResponse(bytes);
       if (!events.length || !cast) return events;
@@ -539,7 +681,7 @@
       saveCastRecord();
     }
 
-    /** TV'ye lounge komutu gönderir (play, pause, next, setPlaylist, getNowPlaying...). */
+    /** Sends a lounge command to the TV (play, pause, next, setPlaylist, getNowPlaying...). */
     function castCommand(name, params) {
       var offset = cast.offset;
       cast.offset = offset + 1;
@@ -558,9 +700,9 @@
       });
     }
 
-    // --- Yayın kaydı (sayfa yenilenince geri yükleme) ----------------------
+    // --- Cast record (restore after page reload) --------------------------
 
-    /** Aktif yayını localStorage'a yazar; bir şey değişmediyse dokunmaz. */
+    /** Writes the active cast to localStorage; does nothing if nothing changed. */
     function saveCastRecord() {
       if (!cast || !cast.videoId) return;
       var record = {
@@ -579,7 +721,7 @@
       try {
         localStorage.setItem(CAST_KEY, raw);
       } catch (e) {
-        // kota kapalı / gizli mod: sessizce devam
+        // storage quota unavailable / private mode: carry on silently
       }
     }
 
@@ -599,13 +741,13 @@
       try {
         localStorage.removeItem(CAST_KEY);
       } catch (e) {
-        // yoksay
+        // ignore
       }
     }
 
-    // --- Yayın oturumu ----------------------------------------------------
+    // --- Cast session -----------------------------------------------------
 
-    /** bc/bind ile yeni bir Lounge oturumu açar (video göndermez). */
+    /** Opens a new Lounge session via bc/bind (does not send a video). */
     function openSession(screen, draft) {
       cast = {
         screenId: screen.screenId,
@@ -640,7 +782,7 @@
         .then(function (bindBytes) {
           applyEvents(bindBytes);
           if (cast && (!cast.sid || !cast.gsessionid || cast.aid === null || cast.aid === undefined)) {
-            // Yedek yol: olay ayrıştırması beklenmedik bir biçimdeyse
+            // Fallback: in case the events come in an unexpected format
             var session = extractSession(parseLoungeResponse(bindBytes));
             if (session) {
               cast.sid = session.sid;
@@ -656,7 +798,7 @@
         });
     }
 
-    /** Açık oturumda videoyu oynatır (yeni oturum açmaz). */
+    /** Plays the video in the open session (does not open a new one). */
     function sendPlaylist(videoId, title) {
       return castCommand('setPlaylist', { videoId: videoId }).then(function () {
         cast.videoId = videoId;
@@ -671,22 +813,22 @@
       });
     }
 
-    /** Yeni oturum açar ve videoyu oynatır. */
+    /** Opens a new session and plays the video. */
     function startCast(screen, videoId, title) {
       return openSession(screen, { videoId: videoId, title: title })
         .then(function () {
           return sendPlaylist(videoId, title);
         })
         .catch(function (error) {
-          // Yarım kalan oturumu bırakma
+          // Don't leave a half-open session behind
           if (cast) endCast(null);
           throw error;
         });
     }
 
     /**
-     * TV'ye video gönderir. Oturum zaten açıksa aynı oturumu kullanır
-     * (her gönderimde yeni oturum açmak TV tarafında birikmeye yol açar).
+     * Sends a video to the TV. Reuses the session if one is already open
+     * (opening a new one on every send makes them pile up on the TV side).
      */
     function playOnTv(screen, videoId, title) {
       var reusable = !!(cast && !cast.lost && cast.sid && cast.screenId === screen.screenId);
@@ -695,7 +837,7 @@
       return sendPlaylist(videoId, title).catch(function (error) {
         var status = error && error.status;
         if (status === 400 || status === 401 || status === 410) {
-          // Oturum ölmüş: sıfırdan bağlan
+          // The session is dead: reconnect from scratch
           endCast(null);
           return startCast(screen, videoId, title);
         }
@@ -704,8 +846,8 @@
     }
 
     /**
-     * Sayfa yenilendiğinde / tarayıcı yeniden açıldığında TV'de hâlâ oynayan
-     * yayını geri yükler: aynı ekrana yeni oturum açıp gerçek durumu sorar.
+     * After a page reload / browser restart, restores the cast still playing on
+     * the TV: opens a new session to the same screen and asks for the actual state.
      */
     function restoreCast() {
       if (!OPTIONS.restoreCastOnLoad || cast) return Promise.resolve(null);
@@ -726,7 +868,7 @@
           return openSession({ screenId: record.screenId, token: token }, record);
         })
         .then(function () {
-          return refreshCast(); // TV'nin gerçek video/süre/durum bilgisi
+          return refreshCast(); // the TV's actual video/time/state
         })
         .then(function () {
           if (!cast) return null;
@@ -737,7 +879,7 @@
           return cast;
         })
         .catch(function () {
-          // TV kapalı ya da oturum geçersiz: sessizce vazgeç
+          // TV is off or the session is invalid: give up silently
           if (cast) endCast(null);
           clearCastRecord();
           return null;
@@ -751,9 +893,9 @@
     }
 
     /**
-     * TV'nin gerçek durumunu ister ve çubuğu tazeler.
-     * Yoklama hatalarına karşı toleranslıdır: tek bir hata yayını bitirmez
-     * (bazı TV istemcileri getNowPlaying komutunu desteklemiyor olabilir).
+     * Requests the TV's actual state and refreshes the bar.
+     * Tolerates polling errors: a single failure does not end the cast
+     * (some TV clients may not support the getNowPlaying command).
      */
     function refreshCast() {
       if (!cast || cast.lost) return Promise.resolve();
@@ -826,7 +968,7 @@
       castCommand('next').catch(handleCastFailure);
     }
 
-    /** Yayını bitirir ve oturumu kapatır. */
+    /** Ends the cast and closes the session. */
     function terminateCast() {
       if (!cast) {
         hideCastBar();
@@ -858,13 +1000,13 @@
         RID: String(active.offset),
         auth_failure_option: 'send_error'
       }).catch(function () {
-        // TV'ye ulaşılamasa da yerel durum temizlenir
+        // local state is cleared even if the TV is unreachable
       }).then(function () {
         toast(L.castStopped, 'ok');
       });
     }
 
-    // --- Gönderim ---------------------------------------------------------
+    // --- Sending ----------------------------------------------------------
 
     function send() {
       var videoId = videoIdFromUrl(location.href);
@@ -940,7 +1082,7 @@
       toast(L.msgReset, 'ok');
     }
 
-    // --- Arayüz -----------------------------------------------------------
+    // --- UI ---------------------------------------------------------------
 
     function injectStyles() {
       if (document.getElementById('smarttube-sender-style')) return;
@@ -950,15 +1092,58 @@
       (document.head || document.documentElement).appendChild(style);
     }
 
+    function createSvgElement(name, attributes) {
+      var element = document.createElementNS('http://www.w3.org/2000/svg', name);
+      Object.keys(attributes).forEach(function (key) {
+        element.setAttribute(key, attributes[key]);
+      });
+      return element;
+    }
+
+    /** Built via the DOM because YouTube's Trusted Types policy blocks innerHTML. */
+    function createButtonIcon() {
+      var svg = createSvgElement('svg', {
+        class: 'stb-icon',
+        width: '24',
+        height: '24',
+        fill: 'none',
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+        style: 'transform: scale(1.09);'
+      });
+      svg.appendChild(createSvgElement('path', {
+        stroke: 'currentColor',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'stroke-width': '2',
+        d: 'M 12 4.054 L 19 4.054 C 20.105 4.054 21 4.949 21 6.054 L 21 15.593 C 21 16.697 20.105 17.593 19 17.593 L 5 17.593 C 3.895 17.593 3 16.697 3 15.593 L 3 6.054 C 3 4.949 3.895 4.054 5 4.054 L 12 4.054 Z'
+      }));
+      svg.appendChild(createSvgElement('path', {
+        fill: 'currentColor',
+        d: 'M 14.51 10.204 C 15.087 10.519 15.087 11.333 14.51 11.647 L 11.02 13.545 C 10.458 13.851 9.767 13.453 9.767 12.824 L 9.767 9.028 C 9.767 8.399 10.458 8.001 11.02 8.307 L 14.51 10.204 Z'
+      }));
+      svg.appendChild(createSvgElement('line', {
+        stroke: 'currentColor',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+        'stroke-width': '2',
+        x1: '4.807',
+        y1: '20.654',
+        x2: '19.193',
+        y2: '20.654'
+      }));
+      return svg;
+    }
+
     function createUi() {
       button = document.createElement('button');
       button.id = 'smarttube-sender-button';
+      button.className = 'ytp-button';
       button.type = 'button';
       button.setAttribute('aria-label', L.btnIdle);
 
-      buttonIcon = document.createElement('span');
-      buttonIcon.className = 'stb-icon';
-      buttonIcon.textContent = '📺';
+      buttonIcon = createButtonIcon();
+
       buttonLabel = document.createElement('span');
       buttonLabel.className = 'stb-label';
 
@@ -998,7 +1183,7 @@
       applyCastingAppearance();
     }
 
-    /** Buton metnini ayarlar; ikon span'ı korunur (textContent kullanılmaz). */
+    /** Sets the button text; keeps the icon span (textContent is not used). */
     function setButtonText(text) {
       buttonText = text;
       if (!button) return;
@@ -1009,7 +1194,7 @@
         : text + ' — ' + L.tooltip;
     }
 
-    /** Buton "yayında" görünümü: bu video TV'de oynuyorsa mavi + durum metni. */
+    /** "Casting" button look: blue + status text if this video is playing on the TV. */
     function applyCastingAppearance() {
       if (!button) return;
       var castingNow = !!(cast && cast.videoId && cast.videoId === videoIdFromUrl(location.href));
@@ -1018,21 +1203,25 @@
     }
 
     /**
-     * Düğmeyi YouTube oynatıcısının sağ alt kontrol kümesinin başına koyar.
-     * Oynatıcı var ama kontroller henüz oluşmadıysa kısa süre gizli bekler;
-     * hiç oynatıcı yoksa sağ altta yüzer.
+     * Puts the button at the start of the YouTube player's bottom-right controls.
+     * If there is a player but the controls don't exist yet, it briefly stays
+     * hidden; with no player at all, it floats at the bottom right.
      *
      * @returns {'controls'|'waiting'|'floating'}
      */
     function placeButton() {
       if (!button) return 'floating';
 
-      var container = document.querySelector('.html5-video-player .ytp-right-controls') ||
-        document.querySelector('.ytp-right-controls');
+      var onShorts = location.pathname.indexOf('/shorts/') === 0;
+
+      var container =
+        onShorts
+          ? document.querySelector('.ytwReelActionBarViewModelHost')
+          : document.querySelector('.html5-video-player .ytp-right-controls-right') || document.querySelector('.ytp-right-controls-right');
 
       if (container) {
         waitingSince = 0;
-        if (button.parentNode !== container) container.insertBefore(button, container.firstChild);
+        if (button.parentNode !== container) container.insertBefore(button, container.lastChild);
         setButtonSlot('1');
         return 'controls';
       }
@@ -1041,7 +1230,7 @@
       setButtonSlot('0');
 
       if (document.querySelector('.html5-video-player')) {
-        // Oynatıcı var, kontroller henüz hazır değil
+        // Player exists, controls are not ready yet
         if (!waitingSince) waitingSince = Date.now();
         if (Date.now() - waitingSince < 5000) return 'waiting';
       } else {
@@ -1056,7 +1245,7 @@
       if (buttonText) setButtonText(buttonText);
     }
 
-    /** Sayfadaki videonun başlığı (bulunamazsa sekme başlığından türetilir). */
+    /** Title of the video on the page (derived from the tab title if not found). */
     function currentVideoTitle() {
       var el = document.querySelector('ytd-watch-metadata h1') ||
         document.querySelector('#title h1 yt-formatted-string') ||
@@ -1076,14 +1265,14 @@
         document.querySelector('video');
     }
 
-    /** TV'de oynatma başlayınca Mac'teki videoyu duraklatır. */
+    /** Pauses the video on the Mac once playback starts on the TV. */
     function pauseLocalVideo() {
       var video = localVideoElement();
       if (!video) return;
       try {
         video.pause();
       } catch (e) {
-        // yoksay
+        // ignore
       }
     }
 
@@ -1168,7 +1357,7 @@
       return L.castPlaying;
     }
 
-    /** Aynı değeri tekrar yazmadan attribute ayarlar (gereksiz DOM işini önler). */
+    /** Sets an attribute without rewriting the same value (avoids needless DOM work). */
     function setAttr(element, name, value) {
       var text = String(value);
       if (element.getAttribute(name) !== text) element.setAttribute(name, text);
@@ -1198,7 +1387,7 @@
         onShorts
       ].join('\u0001');
 
-      // Görünürlük dışında değişen bir şey yoksa DOM'a hiç dokunma
+      // If nothing but visibility changed, don't touch the DOM at all
       if (castBar.signature === signature) {
         applyCastingAppearance();
         return;
@@ -1265,8 +1454,8 @@
 
     function openCodeDialog() {
       return new Promise(function (resolve) {
-        // Not: YouTube `require-trusted-types-for 'script'` uyguluyor,
-        // bu yüzden innerHTML gibi TrustedHTML isteyen API'ler kullanılamaz.
+        // Note: YouTube enforces `require-trusted-types-for 'script'`,
+        // so APIs that require TrustedHTML, such as innerHTML, cannot be used.
         var overlay = document.createElement('div');
         overlay.id = 'smarttube-sender-overlay';
 
@@ -1363,7 +1552,7 @@
 
       if (button) {
         setAttr(button, 'data-on', onShorts ? 'shorts' : '');
-        // Kontroller hazır olana kadar köşede görünmesin
+        // Don't show it in the corner until the controls are ready
         setAttr(button, 'data-visible', videoId && slot !== 'waiting' ? '1' : '0');
       }
       if (!videoId && state !== 'idle' && !busy) setState('idle');
@@ -1372,7 +1561,7 @@
       if (cast) updateCastBar();
     }
 
-    // --- Zamanlayıcılar ---------------------------------------------------
+    // --- Timers -----------------------------------------------------------
 
     function startRefreshTimer() {
       if (refreshTimer) return;
@@ -1384,7 +1573,7 @@
       refreshTimer = null;
     }
 
-    /** Sekme gizlenince hiçbir şey çalışmasın (RAM/CPU dostu). */
+    /** Run nothing while the tab is hidden (RAM/CPU friendly). */
     function onVisibilityChange() {
       if (document.hidden) {
         stopRefreshTimer();
@@ -1394,9 +1583,10 @@
       }
     }
 
-    /** Kontroller oluşur oluşmaz düğmeyi yerleştirmek için kısa süreli hızlı deneme. */
+    /** Short burst of fast retries to place the button as soon as the controls appear. */
     function burstPlacement() {
       clearInterval(burstTimer);
+
       var deadline = Date.now() + 8000;
       burstTimer = setInterval(function () {
         if (placeButton() === 'controls' || Date.now() > deadline) {
@@ -1406,7 +1596,7 @@
       }, 150);
     }
 
-    // --- Başlat -----------------------------------------------------------
+    // --- Startup ----------------------------------------------------------
 
     injectStyles();
     createUi();

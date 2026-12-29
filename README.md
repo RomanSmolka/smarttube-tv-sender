@@ -10,14 +10,7 @@
 
 <p align="center">
   <img alt="Manifest V3" src="https://img.shields.io/badge/manifest-v3-blue">
-  <img alt="Languages" src="https://img.shields.io/badge/languages-TR%20%7C%20EN%20%7C%20ES-green">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
-</p>
-
-<p align="center">
-  <a href="README.md">🇬🇧 English</a> ·
-  <a href="README.tr.md">🇹🇷 Türkçe</a> ·
-  <a href="README.es.md">🇪🇸 Español</a>
 </p>
 
 ---
@@ -41,7 +34,6 @@ natively inside SmartTube, ad-free, in its own player.
 - ▶️ **One click or `Alt + S`** — the video starts on the TV and the local player pauses.
 - 🟦 **Cast-style status bar** — thumbnail, title, live state, progress, pause/play, next, stop.
 - ♻️ **Survives reloads** — the bar comes back after a page refresh or a browser restart.
-- 🌍 **Turkish / English / Spanish UI**, picked automatically from your system language.
 - 🔒 **Privacy first** — no analytics, no tracking, no cookies, minimal permissions.
 
 ## Install
@@ -131,12 +123,6 @@ Edit the `OPTIONS` block at the top of `smarttube-sender.user.js`, then rebuild 
 | `castPollMs` | `10000` | How often to refresh the TV state (ms); `0` disables it |
 | `restoreCastOnLoad` | `true` | Restore the cast bar when the page loads |
 
-## Languages
-
-The extension (name, description and in-page UI) picks the language from your **system/browser language**:
-Turkish, Spanish, otherwise English. On GitHub, README files cannot auto-switch — use the links at the top.
-The optional landing page in [`index.html`](index.html) (GitHub Pages) does detect the language automatically.
-
 ## Privacy
 
 - All requests go to `https://www.youtube.com/api/lounge/...` with `credentials: 'omit'`.
@@ -165,7 +151,7 @@ the URL over ADB: SmartTube handles `youtu.be` links natively.
 ## Development
 
 ```bash
-node test/lounge.test.cjs        # pure helpers: 25 tests
+node test/lounge.test.cjs        # pure helpers: 22 tests
 node test/extension.test.cjs     # extension package consistency: 12 tests
 
 ./scripts/build-extension.sh     # regenerate extension/content.js + icons
@@ -184,13 +170,13 @@ cast controls, session reuse, reload/restore and error paths, and runs under You
 
 ```
 extension/                 Chrome/Chromium extension (Manifest V3)
-  _locales/{en,tr,es}/     extension name + description per language
+  _locales/en/             extension name + description
   icons/                   generated PNG icons
   content.js               generated from smarttube-sender.user.js
 smarttube-sender.user.js   source of truth (also usable as a userscript)
 scripts/                   build, package, backup, restore, icon generator
 test/                      unit tests + fake-TV harness
-index.html                 optional GitHub Pages landing page (auto language)
+index.html                 optional GitHub Pages landing page
 backups/                   versioned snapshots + SHA256SUMS
 ```
 

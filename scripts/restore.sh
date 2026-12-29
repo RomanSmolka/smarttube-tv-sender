@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# backups/ içindeki bir sürümü çalışma dosyasına geri yükler (üzerine yazmadan önce yedek alır).
+# Restores a version from backups/ into the working file (backs it up before overwriting).
 #
-#   ./scripts/restore.sh            # mevcut yedekleri listeler
-#   ./scripts/restore.sh 1.0.1      # 1.0.1 sürümünü geri yükler
+#   ./scripts/restore.sh            # lists the available backups
+#   ./scripts/restore.sh 1.0.1      # restores version 1.0.1
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,7 +23,7 @@ if [ ! -f "$BACKUP" ]; then
   exit 1
 fi
 
-# Geri yüklemeden önce mevcut hâli de yedekle
+# Back up the current state too before restoring
 ./scripts/backup.sh >/dev/null
 
 cp -p "$BACKUP" smarttube-sender.user.js
